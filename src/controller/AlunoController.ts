@@ -39,23 +39,31 @@ class AlunoController extends Aluno {
      * @returns Informações de aluno em formato JSON.
      */
     // Método que busca um único aluno com base no ID informado na URL (ex: GET /aluno/5)
-    static async aluno(req: Request, res: Response) {
-        try {
-            // Lê o parâmetro "id" da URL (req.params.id) e converte de string para número inteiro
-            // O "as string" garante ao TypeScript que o valor existe e é uma string
-            const idAluno = parseInt(req.params.id as string);
+    static async aluno(req: Request, res: Response): Promise<void> {
+    try {
+        // ✅ Validação do parâmetro antes de qualquer operação
+        const idAluno = parseInt(req.params.id as string);
 
-            // Chama o método do model passando o ID para buscar o aluno específico no banco
-            const aluno = await Aluno.listarAluno(idAluno);
-            // Retorna o objeto do aluno em JSON com status HTTP 200 (OK)
-            res.status(200).json(aluno);
-        } catch (error) {
-            // Exibe o erro no console do servidor
-            console.log(`Erro ao acessar método herdado: ${error}`);
-            // Retorna mensagem de erro com status HTTP 500
-            res.status(500).json("Erro ao recuperar as informações do aluno.");
+        if (isNaN(idAluno) || idAluno <= 0) {
+            res.status(400).json({ mensagem: "ID inválido." });
+            return;
         }
+
+        const aluno = await Aluno.listarAluno(idAluno);
+
+        // ✅ Distingue "não encontrado" (404) de "erro interno" (500)
+        if (!aluno) {
+            res.status(404).json({ mensagem: "Aluno não encontrado." });
+            return;
+        }
+
+        res.status(200).json(aluno);
+
+    } catch (error: unknown) {
+        console.error(`[AlunoController.aluno] Erro ao buscar id=${req.params.id}:`, error);
+        res.status(500).json({ mensagem: "Erro interno ao recuperar as informações do aluno." });
     }
+}
 
     /**
       * Cadastra um novo aluno.
