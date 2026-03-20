@@ -223,39 +223,59 @@ class Livro {
      */
     // Recebe o ID do livro e retorna um único LivroDTO ou null
     static async listarLivro(id_livro: number): Promise<LivroDTO | null> {
-        try {
-            // Query SQL que busca um livro específico pelo ID
-            // O "$1" é um placeholder substituído pelo valor real (proteção contra SQL Injection)
-            const querySelectLivro = `SELECT * FROM livro WHERE id_livro = $1`;
-
-            // Executa a query passando o id_livro como parâmetro (substitui o $1)
-            const respostaBD = await database.query(querySelectLivro, [id_livro]);
-
-            // Monta o objeto LivroDTO com os dados da primeira (e única) linha retornada
-            // rows[0] acessa o primeiro elemento do array de resultados
-            const livroDTO: LivroDTO = {
-                id_livro: respostaBD.rows[0].id_livro,
-                titulo: respostaBD.rows[0].titulo,
-                autor: respostaBD.rows[0].autor,
-                editora: respostaBD.rows[0].editora,
-                ano_publicacao: respostaBD.rows[0].ano_publicacao,
-                isbn: respostaBD.rows[0].isbn,
-                quant_total: respostaBD.rows[0].quant_total,
-                quant_disponivel: respostaBD.rows[0].quant_disponivel,
-                quant_aquisicao: respostaBD.rows[0].quant_aquisicao,
-                valor_aquisicao: respostaBD.rows[0].valor_aquisicao,
-                status_livro_emprestado: respostaBD.rows[0].status_livro_emprestado,
-                status_livro: respostaBD.rows[0].status_livro
-            };
-
-            // Retorna o objeto LivroDTO preenchido com os dados do banco
-            return livroDTO;
-        } catch (error) {
-            // Exibe o erro no console e retorna null em caso de falha
-            console.error(`Erro ao realizar consulta. ${error}`);
+    try {
+        // ✅ Validação de entrada antes de bater no banco
+        if (!Number.isInteger(id_livro) || id_livro <= 0) {
+            console.warn(`[Livro.listarLivro] ID inválido: ${id_livro}`);
             return null;
         }
+
+        const query = `
+            SELECT
+                id_livro,
+                titulo,
+                autor,
+                editora,
+                ano_publicacao,
+                isbn,
+                quant_total,
+                quant_disponivel,
+                quant_aquisicao,
+                valor_aquisicao,
+                status_livro_emprestado,
+                status_livro
+            FROM livro
+            WHERE id_livro = $1
+        `;
+
+        const { rows } = await database.query(query, [id_livro]);
+
+        // ✅ Checagem explícita antes de acessar rows[0]
+        if (rows.length === 0) return null;
+
+        // ✅ Desestrutura em variável — elimina repetição de rows[0]. em cada campo
+        const livro = rows[0];
+
+        return {
+            id_livro:                livro.id_livro                as number,
+            titulo:                  livro.titulo                  as string,
+            autor:                   livro.autor                   as string,
+            editora:                 livro.editora                 as string,
+            ano_publicacao:          livro.ano_publicacao          as string,
+            isbn:                    livro.isbn                    as string,
+            quant_total:             livro.quant_total             as number,
+            quant_disponivel:        livro.quant_disponivel        as number,
+            quant_aquisicao:         livro.quant_aquisicao         as number,
+            valor_aquisicao:         livro.valor_aquisicao         as number,
+            status_livro_emprestado: livro.status_livro_emprestado as string,
+            status_livro:            livro.status_livro            as boolean,
+        };
+
+    } catch (error: unknown) {
+        console.error(`[Livro.listarLivro] Erro ao consultar id=${id_livro}:`, error);
+        return null;
     }
+}
 
     /**
      * Cadastra um novo livro no banco de dados
