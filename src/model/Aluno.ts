@@ -163,98 +163,84 @@ class Aluno {
      */
     // "async" indica que este método é assíncrono — ele pode "esperar" por operações demoradas (como banco de dados)
     // Retorna uma Promise que, quando resolvida, contém um Array de AlunoDTO ou null
-    static async listarAlunos(): Promise<Array<AlunoDTO> | null> {
-        // Cria uma lista vazia que vai receber os alunos encontrados no banco
-        let listaDeAlunos: Array<AlunoDTO> = [];
+    // ✅ Colunas explícitas: evita trazer dados desnecessários e protege contra
+//    mudanças futuras no schema que quebrariam silenciosamente com SELECT *
+private static readonly ALUNO_COLUMNS = `
+    id_aluno, ra, nome, sobrenome,
+    data_nascimento, endereco, email, celular, status_aluno
+`;
 
-        try {
-            // Bloco try: tenta executar o código; se algo der errado, vai para o catch
+// ✅ Extrai o mapeamento para um método privado reutilizável
+//    Evita duplicação de código entre listarAlunos e listarAluno
+private static mapRowToDTO(row: Record<string, unknown>): AlunoDTO {
+    return {
+        id_aluno:        row.id_aluno        as number,
+        ra:              row.ra              as string,
+        nome:            row.nome            as string,
+        sobrenome:       row.sobrenome       as string,
+        data_nascimento: row.data_nascimento as Date,
+        endereco:        row.endereco        as string,
+        email:           row.email           as string,
+        celular:         row.celular         as string,
+        status_aluno:    row.status_aluno    as boolean,
+    };
+}
 
-            // Define a query SQL que busca todos os alunos ativos no banco de dados
-            const querySelectAluno = `SELECT * FROM Aluno WHERE status_aluno = TRUE;`;
+static async listarAlunos(): Promise<AlunoDTO[]> {
+    // ✅ Retorna array vazio [] em vez de null — mais seguro para o consumidor
+    //    (evita null checks espalhados por toda a aplicação)
+    try {
+        const query = `
+            SELECT ${Aluno.ALUNO_COLUMNS}
+            FROM aluno
+            WHERE status_aluno = TRUE
+            ORDER BY nome, sobrenome
+        `;
 
-            // Executa a query no banco de dados e aguarda o resultado
-            // "await" pausa a execução aqui até o banco responder
-            const respostaBD = await database.query(querySelectAluno);
+        const { rows } = await database.query(query);
 
-            // Percorre cada linha retornada pelo banco de dados
-            // "aluno" é o apelido dado a cada linha individual retornada
-            respostaBD.rows.forEach((aluno: any) => {
+        // ✅ map() em vez de forEach + push — mais idiomático e cria
+        //    um novo array sem efeitos colaterais
+        return rows.map(Aluno.mapRowToDTO);
 
-                // Cria um objeto AlunoDTO com os dados de cada linha do banco
-                // AlunoDTO é apenas um objeto simples de dados (sem métodos), diferente da classe Aluno
-                const alunoDTO: AlunoDTO = {
-                    id_aluno: aluno.id_aluno,               // ID do aluno
-                    ra: aluno.ra,                           // Registro Acadêmico
-                    nome: aluno.nome,                       // Nome
-                    sobrenome: aluno.sobrenome,             // Sobrenome
-                    data_nascimento: aluno.data_nascimento, // Data de nascimento
-                    endereco: aluno.endereco,               // Endereço
-                    email: aluno.email,                     // E-mail
-                    celular: aluno.celular,                 // Celular
-                    status_aluno: aluno.status_aluno        // Status ativo/inativo
-                };
+    } catch (error) {
+        // ✅ Log estruturado com contexto — muito mais fácil de rastrear em produção
+        console.error("[Aluno.listarAlunos] Erro ao consultar o banco:", error);
+        return [];
+    }
+}
 
-                // Adiciona o objeto AlunoDTO à lista
-                listaDeAlunos.push(alunoDTO);
-            });
-
-            // Retorna a lista com todos os alunos encontrados
-            return listaDeAlunos;
-        } catch (error) {
-            // Se ocorrer qualquer erro durante a consulta, exibe no console para facilitar o debug
-            console.log(`Erro ao acessar o modelo: ${error}`);
-            // Retorna null para indicar que houve falha
+static async listarAluno(id_aluno: number): Promise<AlunoDTO | null> {
+    try {
+        // ✅ Validação de entrada antes de bater no banco
+        //    Evita queries inúteis com IDs inválidos
+        if (!Number.isInteger(id_aluno) || id_aluno <= 0) {
+            console.warn(`[Aluno.listarAluno] ID inválido recebido: ${id_aluno}`);
             return null;
         }
-    }
 
-    /**
-     * Retorna as informações de um aluno informado pelo ID
-     * 
-     * @param idAluno Identificador único do aluno
-     * @returns Objeto com informações do aluno
-     */
-    // Recebe o ID do aluno como parâmetro e retorna um AlunoDTO ou null
-    static async listarAluno(id_aluno: number): Promise<AlunoDTO | null> {
-        try {
-            // Bloco try: aqui tentamos executar o código que pode gerar um erro.
-            // Se ocorrer algum erro dentro deste bloco, ele será capturado pelo catch.
+        const query = `
+            SELECT ${Aluno.ALUNO_COLUMNS}
+            FROM aluno
+            WHERE id_aluno = $1
+              AND status_aluno = TRUE
+        `;
 
-            // Define a query SQL — o "$1" é um parâmetro que será substituído pelo valor real (id_aluno)
-            // Isso é chamado de "prepared statement" e protege contra ataques de SQL Injection
-            const querySelectAluno = `SELECT * FROM aluno WHERE id_aluno = $1`;
+        const { rows } = await database.query(query, [id_aluno]);
 
-            // Executa a query passando o id_aluno como segundo argumento (substitui o $1)
-            const respostaBD = await database.query(querySelectAluno, [id_aluno]);
-
-            // Monta o objeto AlunoDTO com o primeiro resultado retornado (rows[0] = primeira linha)
-            const alunoDTO: AlunoDTO = {
-                id_aluno: respostaBD.rows[0].id_aluno,               // ID do aluno
-                nome: respostaBD.rows[0].nome,                       // Nome do aluno
-                sobrenome: respostaBD.rows[0].sobrenome,             // Sobrenome do aluno
-                data_nascimento: respostaBD.rows[0].data_nascimento, // Data de nascimento do aluno
-                endereco: respostaBD.rows[0].endereco,               // Endereço do aluno
-                email: respostaBD.rows[0].email,                     // E-mail do aluno
-                celular: respostaBD.rows[0].celular,                 // Celular do aluno
-                ra: respostaBD.rows[0].ra,                           // Registro Acadêmico
-                status_aluno: respostaBD.rows[0].status_aluno        // Status ativo/inativo
-            };
-
-            // Retorna o objeto aluno preenchido com os dados do banco
-            return alunoDTO;
-        } catch (error) {
-            // Bloco catch: se algum erro ocorrer no bloco try, ele será capturado aqui.
-            // Isso evita que o erro interrompa a execução do programa.
-
-            // Exibe uma mensagem de erro no console para facilitar o debug
-            console.log(`Erro ao realizar a consulta: ${error}`);
-
-            // Retorna null para indicar que não foi possível buscar o aluno
+        // ✅ Checagem explícita antes de acessar rows[0]
+        //    Sem isso, rows[0].nome lança TypeError se o aluno não existir
+        if (rows.length === 0) {
             return null;
         }
-    }
 
+        return Aluno.mapRowToDTO(rows[0]);
+
+    } catch (error) {
+        console.error(`[Aluno.listarAluno] Erro ao consultar id=${id_aluno}:`, error);
+        return null;
+    }
+}
     /**
     * Cadastra um novo aluno no banco de dados
     * @param aluno Objeto Aluno contendo as informações a serem cadastradas
