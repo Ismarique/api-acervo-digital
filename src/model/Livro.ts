@@ -168,52 +168,52 @@ class Livro {
      * @returns Lista com todos os livros cadastrados no banco de dados
      */
     // Método assíncrono que busca todos os livros ativos e retorna uma lista de LivroDTO ou null
-    static async listarLivros(): Promise<Array<LivroDTO> | null> {
-        // Cria uma lista vazia que vai receber os livros encontrados no banco
-        let listaDeLivros: Array<LivroDTO> = [];
+    static async listarLivros(): Promise<LivroDTO[]> {
+    try {
+        const query = `
+            SELECT
+                id_livro,
+                titulo,
+                autor,
+                editora,
+                ano_publicacao,
+                isbn,
+                quant_total,
+                quant_disponivel,
+                quant_aquisicao,
+                valor_aquisicao,
+                status_livro_emprestado,
+                status_livro
+            FROM livro
+            WHERE status_livro = TRUE
+            ORDER BY titulo
+        `;
 
-        try {
-            // Query SQL que busca todos os livros com status ativo (status_livro = TRUE)
-            // Livros com status FALSE foram removidos logicamente e não devem aparecer
-            const querySelectLivro = `SELECT * FROM Livro WHERE status_livro = TRUE;`;
+        const { rows } = await database.query(query);
 
-            // Executa a query no banco de dados e aguarda o resultado
-            const respostaBD = await database.query(querySelectLivro);
+        if (rows.length === 0) return [];
 
-            // Percorre cada linha retornada pelo banco de dados
-            // "livro" é o apelido dado a cada registro individual retornado
-            respostaBD.rows.forEach((livro) => {
-                // Monta o objeto LivroDTO com os dados da linha atual
-                // LivroDTO é um objeto simples de dados (sem métodos), diferente da classe Livro
-                const livroDTO: LivroDTO = {
-                    id_livro: livro.id_livro,                           // ID do livro
-                    titulo: livro.titulo,                               // Título
-                    autor: livro.autor,                                 // Autor
-                    editora: livro.editora,                             // Editora
-                    ano_publicacao: livro.ano_publicacao,               // Ano de publicação
-                    isbn: livro.isbn,                                   // ISBN
-                    quant_total: livro.quant_total,                     // Quantidade total
-                    quant_disponivel: livro.quant_disponivel,           // Quantidade disponível
-                    quant_aquisicao: livro.quant_aquisicao,             // Quantidade de aquisição
-                    valor_aquisicao: livro.valor_aquisicao,             // Valor de aquisição
-                    status_livro_emprestado: livro.status_livro_emprestado, // Status de empréstimo
-                    status_livro: livro.status_livro                    // Status ativo/inativo
-                };
+        // ✅ map() em vez de forEach + push
+        return rows.map((livro: Record<string, unknown>): LivroDTO => ({
+            id_livro:                livro.id_livro                as number,
+            titulo:                  livro.titulo                  as string,
+            autor:                   livro.autor                   as string,
+            editora:                 livro.editora                 as string,
+            ano_publicacao:          livro.ano_publicacao          as string,
+            isbn:                    livro.isbn                    as string,
+            quant_total:             livro.quant_total             as number,
+            quant_disponivel:        livro.quant_disponivel        as number,
+            quant_aquisicao:         livro.quant_aquisicao         as number,
+            valor_aquisicao:         livro.valor_aquisicao         as number,
+            status_livro_emprestado: livro.status_livro_emprestado as string,
+            status_livro:            livro.status_livro            as boolean,
+        }));
 
-                // Adiciona o objeto LivroDTO à lista
-                listaDeLivros.push(livroDTO);
-            });
-
-            // Retorna a lista com todos os livros encontrados
-            return listaDeLivros;
-
-        } catch (error) {
-            // Se ocorrer qualquer erro durante a consulta, exibe no console para facilitar o debug
-            console.log(`Erro ao acessar o modelo: ${error}`);
-            // Retorna null para indicar que houve falha
-            return null;
-        }
+    } catch (error: unknown) {
+        console.error("[Livro.listarLivros] Erro ao consultar o banco:", error);
+        return [];
     }
+}
 
     /**
      * Retorna as informações de um livro informado pelo ID
