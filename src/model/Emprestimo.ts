@@ -126,79 +126,67 @@ class Emprestimo {
     * @returns Lista com todos os Emprestimos cadastrados no banco de dados
     */
     // Método assíncrono que busca todos os empréstimos ativos e retorna uma lista de EmprestimoDTO ou null
-    static async listarEmprestimos(): Promise<Array<EmprestimoDTO> | null> {
-        // Cria uma lista vazia que vai receber os empréstimos encontrados no banco
-        let listaDeEmprestimos: Array<EmprestimoDTO> = [];
+    static async listarEmprestimos(): Promise<EmprestimoDTO[]> {
+    try {
+        const query = `
+            SELECT
+                e.id_emprestimo,
+                e.data_emprestimo,
+                e.data_devolucao,
+                e.status_emprestimo,
+                e.status_emprestimo_registro,
+                a.id_aluno,
+                a.ra,
+                a.nome,
+                a.sobrenome,
+                a.celular,
+                a.email,
+                l.id_livro,
+                l.titulo,
+                l.autor,
+                l.editora,
+                l.isbn
+            FROM emprestimo e
+            JOIN aluno  a ON e.id_aluno = a.id_aluno
+            JOIN livro  l ON e.id_livro = l.id_livro
+            WHERE e.status_emprestimo_registro = TRUE
+            ORDER BY e.data_emprestimo DESC
+        `;
 
-        try {
-            // Query SQL com JOIN: une três tabelas (Emprestimo, Aluno e Livro) em uma única consulta
-            // Isso evita múltiplas consultas ao banco — traz os dados de aluno e livro juntos com o empréstimo
-            // JOIN Aluno ON e.id_aluno = a.id_aluno: conecta o empréstimo ao seu respectivo aluno
-            // JOIN Livro ON e.id_livro = l.id_livro: conecta o empréstimo ao seu respectivo livro
-            // WHERE status_emprestimo_registro = TRUE: traz apenas registros ativos (não removidos)
-            const querySelectEmprestimo = `
-                SELECT e.id_emprestimo, e.id_aluno, e.id_livro,
-                       e.data_emprestimo, e.data_devolucao, e.status_emprestimo, e.status_emprestimo_registro,
-                       a.ra, a.nome, a.sobrenome, a.celular, a.email,
-                       l.titulo, l.autor, l.editora, l.isbn
-                FROM Emprestimo e
-                JOIN Aluno a ON e.id_aluno = a.id_aluno
-                JOIN Livro l ON e.id_livro = l.id_livro
-                WHERE e.status_emprestimo_registro = TRUE;
-            `;
+        const { rows } = await database.query(query);
 
-            // Executa a query no banco de dados e aguarda o resultado
-            const respostaBD = await database.query(querySelectEmprestimo);
+        // ✅ Retorna [] em vez de null — mais seguro para quem consome
+        if (rows.length === 0) return [];
 
-            // Se o banco não retornou nenhuma linha, não há empréstimos — retorna null
-            if (respostaBD.rows.length === 0) {
-                return null;
-            }
+        // ✅ map() em vez de forEach + push
+        return rows.map((linha: Record<string, unknown>): EmprestimoDTO => ({
+            id_emprestimo:              linha.id_emprestimo              as number,
+            data_emprestimo:            linha.data_emprestimo            as Date,
+            data_devolucao:             linha.data_devolucao             as Date,
+            status_emprestimo:          linha.status_emprestimo          as string,
+            status_emprestimo_registro: linha.status_emprestimo_registro as boolean,
+            aluno: {
+                id_aluno:  linha.id_aluno  as number,
+                ra:        linha.ra        as string,
+                nome:      linha.nome      as string,
+                sobrenome: linha.sobrenome as string,
+                celular:   linha.celular   as string,
+                email:     linha.email     as string,
+            },
+            livro: {
+                id_livro: linha.id_livro as number,
+                titulo:   linha.titulo   as string,
+                autor:    linha.autor    as string,
+                editora:  linha.editora  as string,
+                isbn:     linha.isbn     as string,
+            },
+        }));
 
-            // Percorre cada linha retornada pelo banco de dados
-            // "linha" é o apelido dado a cada registro individual retornado
-            respostaBD.rows.forEach((linha: any) => {
-                // Monta o objeto EmprestimoDTO com os dados da linha atual
-                // Repare que o EmprestimoDTO tem objetos aninhados: "aluno" e "livro" dentro do empréstimo
-                const emprestimoDTO: EmprestimoDTO = {
-                    id_emprestimo: linha.id_emprestimo,                       // ID do empréstimo
-                    data_emprestimo: linha.data_emprestimo,                   // Data do empréstimo
-                    data_devolucao: linha.data_devolucao,                     // Data de devolução
-                    status_emprestimo: linha.status_emprestimo,               // Status do empréstimo
-                    status_emprestimo_registro: linha.status_emprestimo_registro, // Status do registro
-                    // Objeto aninhado com os dados do aluno relacionado ao empréstimo
-                    aluno: {
-                        id_aluno: linha.id_aluno,       // ID do aluno
-                        ra: linha.ra,                   // Registro Acadêmico
-                        nome: linha.nome,               // Nome do aluno
-                        sobrenome: linha.sobrenome,     // Sobrenome do aluno
-                        celular: linha.celular,         // Celular do aluno
-                        email: linha.email              // E-mail do aluno
-                    },
-                    // Objeto aninhado com os dados do livro relacionado ao empréstimo
-                    livro: {
-                        id_livro: linha.id_livro,  // ID do livro
-                        titulo: linha.titulo,      // Título do livro
-                        autor: linha.autor,        // Autor do livro
-                        editora: linha.editora,    // Editora do livro
-                        isbn: linha.isbn           // ISBN do livro
-                    }
-                };
-
-                // Adiciona o objeto EmprestimoDTO montado à lista de empréstimos
-                listaDeEmprestimos.push(emprestimoDTO);
-            });
-
-            // Retorna a lista completa de empréstimos encontrados
-            return listaDeEmprestimos;
-
-        } catch (error) {
-            // Se ocorrer qualquer erro durante a consulta, exibe no console para facilitar o debug
-            console.log(`Erro ao acessar o modelo: ${error}`);
-            // Retorna null para indicar que houve falha
-            return null;
-        }
+    } catch (error: unknown) {
+        console.error("[Emprestimo.listarEmprestimos] Erro ao consultar o banco:", error);
+        return [];
     }
+}
 
     /**
      * Retorna as informações de um empréstimo informado pelo ID
