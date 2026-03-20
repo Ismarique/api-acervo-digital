@@ -195,57 +195,75 @@ class Emprestimo {
      * @returns Objeto com informações do empréstimo
      */
     // Recebe o ID do empréstimo e retorna um único EmprestimoDTO ou null
-    static async listarEmprestimo(id_emprestimo: number): Promise<EmprestimoDTO | null> {
-        try {
-            // Query SQL com JOIN igual ao listarEmprestimos, mas filtrando por um ID específico
-            // O "$1" é o placeholder que será substituído pelo valor de id_emprestimo (proteção contra SQL Injection)
-            const querySelectEmprestimo = `SELECT e.id_emprestimo, e.id_aluno, e.id_livro,
-                       e.data_emprestimo, e.data_devolucao, e.status_emprestimo, e.status_emprestimo_registro,
-                       a.ra, a.nome, a.sobrenome, a.celular, a.email,
-                       l.titulo, l.autor, l.editora, l.isbn
-                FROM Emprestimo e
-                JOIN Aluno a ON e.id_aluno = a.id_aluno
-                JOIN Livro l ON e.id_livro = l.id_livro
-                WHERE e.id_emprestimo = $1;`;
-
-            // Executa a query passando o id_emprestimo como parâmetro (substitui o $1)
-            const respostaBD = await database.query(querySelectEmprestimo, [id_emprestimo]);
-
-            // Monta o objeto EmprestimoDTO com os dados da primeira (e única) linha retornada
-            // rows[0] acessa a primeira linha do resultado
-            const emprestimoDTO: EmprestimoDTO = {
-                id_emprestimo: respostaBD.rows[0].id_emprestimo,
-                data_emprestimo: respostaBD.rows[0].data_emprestimo,
-                data_devolucao: respostaBD.rows[0].data_devolucao,
-                status_emprestimo: respostaBD.rows[0].status_emprestimo,
-                status_emprestimo_registro: respostaBD.rows[0].status_emprestimo_registro,
-                // Objeto aninhado com dados do aluno
-                aluno: {
-                    id_aluno: respostaBD.rows[0].id_aluno,
-                    ra: respostaBD.rows[0].ra,
-                    nome: respostaBD.rows[0].nome,
-                    sobrenome: respostaBD.rows[0].sobrenome,
-                    celular: respostaBD.rows[0].celular,
-                    email: respostaBD.rows[0].email
-                },
-                // Objeto aninhado com dados do livro
-                livro: {
-                    id_livro: respostaBD.rows[0].id_livro,
-                    titulo: respostaBD.rows[0].titulo,
-                    autor: respostaBD.rows[0].autor,
-                    editora: respostaBD.rows[0].editora,
-                    isbn: respostaBD.rows[0].isbn
-                }
-            };
-
-            // Retorna o objeto empréstimo montado com os dados do banco
-            return emprestimoDTO;
-        } catch (error) {
-            // Exibe o erro no console e retorna null em caso de falha
-            console.error(`Erro ao realizar consulta: ${error}`);
+static async listarEmprestimo(id_emprestimo: number): Promise<EmprestimoDTO | null> {
+    try {
+        // ✅ Validação de entrada antes de bater no banco
+        if (!Number.isInteger(id_emprestimo) || id_emprestimo <= 0) {
+            console.warn(`[Emprestimo.listarEmprestimo] ID inválido: ${id_emprestimo}`);
             return null;
         }
+
+        const query = `
+            SELECT
+                e.id_emprestimo,
+                e.data_emprestimo,
+                e.data_devolucao,
+                e.status_emprestimo,
+                e.status_emprestimo_registro,
+                a.id_aluno,
+                a.ra,
+                a.nome,
+                a.sobrenome,
+                a.celular,
+                a.email,
+                l.id_livro,
+                l.titulo,
+                l.autor,
+                l.editora,
+                l.isbn
+            FROM emprestimo e
+            JOIN aluno a ON e.id_aluno = a.id_aluno
+            JOIN livro l ON e.id_livro = l.id_livro
+            WHERE e.id_emprestimo = $1
+        `;
+
+        const { rows } = await database.query(query, [id_emprestimo]);
+
+        // ✅ Checagem explícita antes de acessar rows[0]
+        //    Sem isso, rows[0].campo lança TypeError se o empréstimo não existir
+        if (rows.length === 0) return null;
+
+        const linha = rows[0];
+
+        // ✅ Desestrutura rows[0] em uma variável — elimina a repetição de rows[0]. em cada campo
+        return {
+            id_emprestimo:              linha.id_emprestimo              as number,
+            data_emprestimo:            linha.data_emprestimo            as Date,
+            data_devolucao:             linha.data_devolucao             as Date,
+            status_emprestimo:          linha.status_emprestimo          as string,
+            status_emprestimo_registro: linha.status_emprestimo_registro as boolean,
+            aluno: {
+                id_aluno:  linha.id_aluno  as number,
+                ra:        linha.ra        as string,
+                nome:      linha.nome      as string,
+                sobrenome: linha.sobrenome as string,
+                celular:   linha.celular   as string,
+                email:     linha.email     as string,
+            },
+            livro: {
+                id_livro: linha.id_livro as number,
+                titulo:   linha.titulo   as string,
+                autor:    linha.autor    as string,
+                editora:  linha.editora  as string,
+                isbn:     linha.isbn     as string,
+            },
+        };
+
+    } catch (error: unknown) {
+        console.error(`[Emprestimo.listarEmprestimo] Erro ao consultar id=${id_emprestimo}:`, error);
+        return null;
     }
+}
 
     /**
      * Cadastra um novo empréstimo no banco de dados
