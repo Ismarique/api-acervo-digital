@@ -42,24 +42,31 @@ class EmprestimoController extends Emprestimo {
      * @returns Informações de empréstimo em formato JSON.
      */
     // Método que busca um único empréstimo com base no ID informado na URL (ex: GET /emprestimo/5)
-    static async emprestimo(req: Request, res: Response) {
-        try {
-            // Lê o parâmetro "id" da URL, converte de string para número inteiro e já tipifica como number
-            // O "as string" garante ao TypeScript que o valor existe e é uma string antes do parseInt
-            const idEmprestimo: number = parseInt(req.params.id as string);
+    static async emprestimo(req: Request, res: Response): Promise<void> {
+    try {
+        // ✅ Validação do parâmetro antes de qualquer operação
+        const idEmprestimo = parseInt(req.params.id as string);
 
-            // Chama o método do model passando o ID para buscar o empréstimo específico no banco
-            const emprestimo = await Emprestimo.listarEmprestimo(idEmprestimo);
-            // Retorna o objeto do empréstimo em JSON com status HTTP 200 (OK)
-            res.status(200).json(emprestimo);
-        } catch (error) {
-            // Exibe o erro no console do servidor
-            console.log(`Erro ao acessar método herdado: ${error}`);
-            // Retorna mensagem de erro com status HTTP 500
-            // ⚠️ Observação: o comentário diz "status code 400" mas o código usa 500 — são códigos diferentes
-            res.status(500).json("Erro ao recuperar as informações do aluno.");
+        if (isNaN(idEmprestimo) || idEmprestimo <= 0) {
+            res.status(400).json({ mensagem: "ID inválido." });
+            return;
         }
+
+        const emprestimo = await Emprestimo.listarEmprestimo(idEmprestimo);
+
+        // ✅ Distingue "não encontrado" (404) de "erro interno" (500)
+        if (!emprestimo) {
+            res.status(404).json({ mensagem: "Empréstimo não encontrado." });
+            return;
+        }
+
+        res.status(200).json(emprestimo);
+
+    } catch (error: unknown) {
+        console.error(`[EmprestimoController.emprestimo] Erro ao buscar id=${req.params.id}:`, error);
+        res.status(500).json({ mensagem: "Erro interno ao recuperar as informações do empréstimo." });
     }
+}
 
     /**
      * Cadastra um novo empréstimo.
