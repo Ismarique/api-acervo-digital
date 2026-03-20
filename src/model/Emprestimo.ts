@@ -315,43 +315,56 @@ static async listarEmprestimo(id_emprestimo: number): Promise<EmprestimoDTO | nu
      * Atualiza os dados de um empréstimo existente no banco de dados
      */
     // Diferente dos outros métodos, este recebe os dados separados como parâmetros individuais (não um objeto Emprestimo)
-    static async atualizarEmprestimo(
-        id_emprestimo: number,    // ID do empréstimo a ser atualizado
-        id_aluno: number,         // Novo ID do aluno
-        id_livro: number,         // Novo ID do livro
-        data_emprestimo: Date,    // Nova data de empréstimo
-        data_devolucao: Date,     // Nova data de devolução
-        status_emprestimo: string // Novo status do empréstimo
-    ): Promise<boolean> {
-        try {
-            // Query SQL de atualização — o WHERE garante que apenas o empréstimo com o ID correto seja alterado
-            // "RETURNING id_emprestimo" retorna o ID do registro atualizado, confirmando que ele existe
-            const queryUpdateEmprestimo = `UPDATE Emprestimo
-            SET id_aluno = $1, id_livro = $2, data_emprestimo = $3, data_devolucao = $4, status_emprestimo = $5
-            WHERE id_emprestimo = $6
-            RETURNING id_emprestimo;`;
-
-            // Organiza os valores em um array na mesma ordem dos placeholders da query
-            // Repare que id_emprestimo vai por último ($6) pois é usado no WHERE, não no SET
-            const valores = [id_aluno, id_livro, data_emprestimo, data_devolucao, status_emprestimo, id_emprestimo];
-            // Executa a query de atualização e armazena o resultado
-            const resultado = await database.query(queryUpdateEmprestimo, valores);
-
-            // Se rowCount for 0, nenhuma linha foi alterada — significa que o ID não existe no banco
-            if (resultado.rowCount === 0) {
-                // Lança um erro manualmente para ser capturado pelo bloco catch abaixo
-                throw new Error('Empréstimo não encontrado.');
-            }
-
-            // Se chegou até aqui, a atualização foi bem-sucedida — retorna true
-            return true;
-
-        } catch (error) {
-            // Captura tanto erros do banco quanto o erro lançado manualmente acima
-            console.error(`Erro ao atualizar empréstimo: ${error}`);
+   static async atualizarEmprestimo(
+    id_emprestimo:    number,
+    id_aluno:         number,
+    id_livro:         number,
+    data_emprestimo:  Date,
+    data_devolucao:   Date,
+    status_emprestimo: string
+): Promise<boolean> {
+    try {
+        // ✅ Validação de entrada antes de bater no banco
+        if (!Number.isInteger(id_emprestimo) || id_emprestimo <= 0) {
+            console.warn(`[Emprestimo.atualizarEmprestimo] ID inválido: ${id_emprestimo}`);
             return false;
         }
+
+        const query = `
+            UPDATE emprestimo SET
+                id_aluno          = $1,
+                id_livro          = $2,
+                data_emprestimo   = $3,
+                data_devolucao    = $4,
+                status_emprestimo = $5
+            WHERE id_emprestimo = $6
+            RETURNING id_emprestimo
+        `;
+
+        const { rows } = await database.query(query, [
+            id_aluno,
+            id_livro,
+            data_emprestimo,
+            data_devolucao,
+            status_emprestimo,
+            id_emprestimo,
+        ]);
+
+        // ✅ RETURNING é mais confiável que rowCount para confirmar que o registro existe
+        //    Se rows[0] veio vazio, o ID simplesmente não existe no banco
+        const atualizado = rows[0]?.id_emprestimo != null;
+
+        if (!atualizado) {
+            console.warn(`[Emprestimo.atualizarEmprestimo] Empréstimo id=${id_emprestimo} não encontrado`);
+        }
+
+        return atualizado;
+
+    } catch (error: unknown) {
+        console.error(`[Emprestimo.atualizarEmprestimo] Erro ao atualizar id=${id_emprestimo}:`, error);
+        return false;
     }
+}
 
     /**
      * Remove um empréstimo ativo do banco de dados
