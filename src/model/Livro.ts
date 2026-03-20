@@ -336,42 +336,56 @@ class Livro {
     */
     // Realiza uma remoção lógica: não apaga o registro, apenas muda o status para FALSE
     static async removerLivro(id_livro: number): Promise<boolean> {
-        try {
-            // Busca o livro no banco antes de tentar remover, para verificar se ele existe e está ativo
-            const livro: LivroDTO | null = await this.listarLivro(id_livro);
-
-            // Só prossegue se o livro existir (não for null) E estiver com status ativo (true)
-            if (livro && livro.status_livro) {
-                // Primeiro desativa todos os empréstimos relacionados a este livro
-                // Isso garante a consistência dos dados — um livro removido não pode ter empréstimos ativos
-                const queryDeleteEmprestimoLivro = `UPDATE emprestimo
-                                    SET status_emprestimo_registro = FALSE 
-                                    WHERE id_livro = $1`;
-
-                // Executa a desativação dos empréstimos do livro (não precisa verificar o resultado aqui)
-                await database.query(queryDeleteEmprestimoLivro, [id_livro]);
-
-                // Agora desativa o próprio livro (remoção lógica — não apaga, apenas muda o status)
-                const queryDeleteLivro = `UPDATE livro
-                          SET status_livro = FALSE 
-                          WHERE id_livro = $1`;
-
-                // Executa a desativação do livro e armazena o resultado
-                const result = await database.query(queryDeleteLivro, [id_livro]);
-
-                // "rowCount" indica quantas linhas foram afetadas pelo UPDATE
-                // Retorna true se pelo menos uma linha foi alterada, false caso contrário
-                return result.rowCount != 0;
-            }
-
-            // Se o livro não existir ou já estiver inativo, retorna false
-            return false;
-        } catch (error) {
-            // Exibe o erro no console e retorna false em caso de falha
-            console.log(`Erro na consulta: ${error}`);
+    try {
+        // ✅ Validação de entrada antes de qualquer operação
+        if (!Number.isInteger(id_livro) || id_livro <= 0) {
+            console.warn(`[Livro.removerLivro] ID inválido: ${id_livro}`);
             return false;
         }
+
+        const livro: LivroDTO | null = await this.listarLivro(id_livro);
+
+        // ✅ Separado em dois ifs — fica claro POR QUE retornou false
+        if (!livro) {
+            console.warn(`[Livro.removerLivro] Livro id=${id_livro} não encontrado`);
+            return false;
+        }
+
+        if (!livro.status_livro) {
+            console.warn(`[Livro.removerLivro] Livro id=${id_livro} já está inativo`);
+            return false;
+        }
+
+        // ✅ Desativa os empréstimos relacionados ao livro
+        const queryDeleteEmprestimoLivro = `
+            UPDATE emprestimo
+            SET status_emprestimo_registro = FALSE
+            WHERE id_livro = $1
+        `;
+        await database.query(queryDeleteEmprestimoLivro, [id_livro]);
+
+        // ✅ Desativa o livro e usa RETURNING para confirmar que o registro foi afetado
+        const queryDeleteLivro = `
+            UPDATE livro
+            SET status_livro = FALSE
+            WHERE id_livro = $1
+            RETURNING id_livro
+        `;
+        const { rows } = await database.query(queryDeleteLivro, [id_livro]);
+
+        const removido = rows[0]?.id_livro != null;
+
+        if (!removido) {
+            console.error(`[Livro.removerLivro] UPDATE não afetou nenhuma linha para id=${id_livro}`);
+        }
+
+        return removido;
+
+    } catch (error: unknown) {
+        console.error(`[Livro.removerLivro] Erro ao remover id=${id_livro}:`, error);
+        return false;
     }
+}
 
     /**
      * Atualiza os dados de um livro no banco de dados.
