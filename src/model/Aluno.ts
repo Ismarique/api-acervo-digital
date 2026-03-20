@@ -293,44 +293,57 @@ static async listarAluno(id_aluno: number): Promise<AlunoDTO | null> {
     * @returns Boolean indicando se a remoção foi bem-sucedida
    */
     // Recebe o ID do aluno e realiza uma "remoção lógica" (não apaga do banco, apenas desativa)
-    static async removerAluno(id_aluno: number): Promise<boolean> {
-        try {
-            // Busca o aluno no banco antes de tentar remover, para verificar se ele existe e está ativo
-            const aluno: AlunoDTO | null = await this.listarAluno(id_aluno);
-
-            // Só prossegue se o aluno existir (não for null) E estiver com status ativo (true)
-            if (aluno && aluno.status_aluno) {
-                // Query que desativa todos os empréstimos relacionados ao aluno
-                // Em vez de apagar, usa UPDATE para setar o status como FALSE (remoção lógica)
-                const queryDeleteEmprestimoAluno = `UPDATE emprestimo 
-                                                    SET status_emprestimo_registro = FALSE
-                                                    WHERE id_aluno=$1;`;
-
-                // Executa a desativação dos empréstimos do aluno
-                await database.query(queryDeleteEmprestimoAluno, [id_aluno]);
-
-                // Query que desativa o próprio aluno (também uma remoção lógica)
-                const queryDeleteAluno = `UPDATE aluno 
-                                        SET status_aluno = FALSE
-                                        WHERE id_aluno=$1;`;
-
-                // Executa a desativação do aluno e armazena o resultado
-                const result = await database.query(queryDeleteAluno, [id_aluno]);
-
-                // "rowCount" indica quantas linhas foram afetadas pelo UPDATE
-                // Se for diferente de 0, significa que o aluno foi desativado com sucesso
-                return true;
-            }
-
-            // Se o aluno não existir ou já estiver inativo, retorna false
-            return false;
-
-        } catch (error) {
-            // Exibe o erro no console e retorna false em caso de falha
-            console.log(`Erro na consulta: ${error}`);
+static async removerAluno(id_aluno: number): Promise<boolean> {
+    try {
+        // ✅ Validação de entrada antes de qualquer operação
+        if (!Number.isInteger(id_aluno) || id_aluno <= 0) {
+            console.warn(`[Aluno.removerAluno] ID inválido: ${id_aluno}`);
             return false;
         }
+
+        const aluno: AlunoDTO | null = await this.listarAluno(id_aluno);
+
+        // ✅ Separado em dois ifs — fica claro POR QUE retornou false
+        if (!aluno) {
+            console.warn(`[Aluno.removerAluno] Aluno id=${id_aluno} não encontrado`);
+            return false;
+        }
+
+        if (!aluno.status_aluno) {
+            console.warn(`[Aluno.removerAluno] Aluno id=${id_aluno} já está inativo`);
+            return false;
+        }
+
+        // ✅ Desativa os empréstimos do aluno
+        const queryDeleteEmprestimoAluno = `
+            UPDATE emprestimo
+            SET status_emprestimo_registro = FALSE
+            WHERE id_aluno = $1
+        `;
+        await database.query(queryDeleteEmprestimoAluno, [id_aluno]);
+
+        // ✅ Desativa o aluno e usa rowCount para confirmar que algo foi alterado
+        const queryDeleteAluno = `
+            UPDATE aluno
+            SET status_aluno = FALSE
+            WHERE id_aluno = $1
+        `;
+        const { rowCount } = await database.query(queryDeleteAluno, [id_aluno]);
+
+        // ✅ rowCount === 1 confirma que exatamente um registro foi afetado
+        const removido = (rowCount ?? 0) > 0;
+
+        if (!removido) {
+            console.error(`[Aluno.removerAluno] UPDATE não afetou nenhuma linha para id=${id_aluno}`);
+        }
+
+        return removido;
+
+    } catch (error: unknown) {
+        console.error(`[Aluno.removerAluno] Erro ao remover id=${id_aluno}:`, error);
+        return false;
     }
+}
 
     /**
     * Atualiza os dados de um aluno no banco de dados.
@@ -339,48 +352,62 @@ static async listarAluno(id_aluno: number): Promise<AlunoDTO | null> {
     */
     // Recebe um objeto Aluno com os dados atualizados e os salva no banco
     static async atualizarAluno(aluno: Aluno): Promise<boolean> {
-        try {
-            // Antes de atualizar, verifica se o aluno existe e está ativo no banco
-            const alunoConsulta: AlunoDTO | null = await this.listarAluno(aluno.id_aluno);
-
-            // Só prossegue com a atualização se o aluno existir e estiver ativo
-            if (alunoConsulta && alunoConsulta.status_aluno) {
-                // Query SQL de atualização — cada campo recebe um placeholder "$n"
-                // O WHERE garante que só o aluno com o ID correto seja atualizado
-                const queryAtualizarAluno = `UPDATE Aluno SET 
-                                                    nome = '$1', 
-                                                    sobrenome = '$2',
-                                                    data_nascimento = '$3', 
-                                                    endereco = '$4',
-                                                    celular = '$5', 
-                                                    email = '$6'                                            
-                                                WHERE id_aluno = $7`;
-
-                // Executa a query de atualização com os valores do objeto aluno recebido
-                const respostaBD = await database.query(queryAtualizarAluno, [
-                    aluno.getNome().toUpperCase(),       // Nome em maiúsculas
-                    aluno.getSobrenome().toUpperCase(),  // Sobrenome em maiúsculas
-                    aluno.getDataNascimento(),           // Data de nascimento
-                    aluno.getEndereco().toUpperCase(),   // Endereço em maiúsculas
-                    aluno.getCelular(),                  // Celular
-                    aluno.getEmail().toLowerCase(),      // E-mail em minúsculas
-                    aluno.id_aluno                       // ID do aluno (para o WHERE)
-                ]);
-
-                // Se rowCount for diferente de 0, a atualização funcionou — retorna true
-                if (respostaBD.rowCount != 0) {
-                    return true;
-                }
-            }
-
-            // Se o aluno não existe, está inativo, ou o UPDATE não afetou nenhuma linha, retorna false
-            return false;
-        } catch (error) {
-            // Exibe o erro no console e retorna false em caso de exceção
-            console.log(`Erro na consulta: ${error}`);
+    try {
+        // ✅ Validação de entrada antes de qualquer operação
+        if (!Number.isInteger(aluno.id_aluno) || aluno.id_aluno <= 0) {
+            console.warn(`[Aluno.atualizarAluno] ID inválido: ${aluno.id_aluno}`);
             return false;
         }
+
+        const alunoConsulta: AlunoDTO | null = await this.listarAluno(aluno.id_aluno);
+
+        // ✅ Separado em dois ifs — fica claro POR QUE retornou false
+        if (!alunoConsulta) {
+            console.warn(`[Aluno.atualizarAluno] Aluno id=${aluno.id_aluno} não encontrado`);
+            return false;
+        }
+
+        if (!alunoConsulta.status_aluno) {
+            console.warn(`[Aluno.atualizarAluno] Aluno id=${aluno.id_aluno} está inativo`);
+            return false;
+        }
+
+        // ✅ Sem aspas nos placeholders — bug corrigido
+        const queryAtualizarAluno = `
+            UPDATE aluno SET
+                nome            = $1,
+                sobrenome       = $2,
+                data_nascimento = $3,
+                endereco        = $4,
+                celular         = $5,
+                email           = $6
+            WHERE id_aluno = $7
+        `;
+
+        const { rowCount } = await database.query(queryAtualizarAluno, [
+            aluno.getNome().trim().toUpperCase(),
+            aluno.getSobrenome().trim().toUpperCase(),
+            aluno.getDataNascimento(),
+            aluno.getEndereco()?.trim().toUpperCase() ?? null,
+            aluno.getCelular().replace(/\D/g, ""),
+            aluno.getEmail().trim().toLowerCase(),
+            aluno.id_aluno,
+        ]);
+
+        // ✅ rowCount ?? 0 — defensivo contra null no tipo do pg
+        const atualizado = (rowCount ?? 0) > 0;
+
+        if (!atualizado) {
+            console.error(`[Aluno.atualizarAluno] UPDATE não afetou nenhuma linha para id=${aluno.id_aluno}`);
+        }
+
+        return atualizado;
+
+    } catch (error: unknown) {
+        console.error(`[Aluno.atualizarAluno] Erro ao atualizar id=${aluno.id_aluno}:`, error);
+        return false;
     }
+}
 
 }
 
