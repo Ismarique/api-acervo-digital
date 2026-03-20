@@ -394,58 +394,68 @@ class Livro {
      */
     // Recebe um objeto Livro com os dados atualizados e os salva no banco
     static async atualizarLivro(livro: Livro): Promise<boolean> {
-        try {
-            // Antes de atualizar, verifica se o livro existe e está ativo no banco
-            const livroConsulta: LivroDTO | null = await this.listarLivro(livro.id_livro);
-
-            // Só prossegue com a atualização se o livro existir e estiver ativo
-            if (livroConsulta && livroConsulta.status_livro) {
-                // Query SQL de atualização com 10 placeholders ($1 a $10)
-                // O $10 no WHERE garante que apenas o livro com o ID correto seja atualizado
-                const queryAtualizarLivro = `UPDATE Livro SET 
-                                titulo = $1, 
-                                autor = $2,
-                                editora = $3, 
-                                ano_publicacao = $4,
-                                isbn = $5, 
-                                quant_total = $6,
-                                quant_disponivel = $7,
-                                valor_aquisicao = $8,
-                                status_livro_emprestado = $9
-                             WHERE id_livro = $10`;
-
-                // Organiza os novos valores em um array na mesma ordem dos placeholders
-                const valores = [
-                    livro.getTitulo().toUpperCase(),               // $1 — Título em maiúsculas
-                    livro.getAutor().toUpperCase(),                // $2 — Autor em maiúsculas
-                    livro.getEditora().toUpperCase(),              // $3 — Editora em maiúsculas
-                    livro.getAnoPublicacao().toUpperCase(),        // $4 — Ano de publicação em maiúsculas
-                    livro.getIsbn().toUpperCase(),                 // $5 — ISBN em maiúsculas
-                    livro.getQuantTotal(),                         // $6 — Quantidade total (número)
-                    livro.getQuantDisponivel(),                    // $7 — Quantidade disponível (número)
-                    livro.getValorAquisicao(),                     // $8 — Valor de aquisição (número)
-                    livro.getStatusLivroEmprestado().toUpperCase(), // $9 — Status em maiúsculas
-                    livro.getIdLivro()                             // $10 — ID do livro (usado no WHERE)
-                ];
-
-                // Executa a query de atualização e armazena o resultado
-                const respostaBD = await database.query(queryAtualizarLivro, valores);
-
-                // Se rowCount for diferente de 0, a atualização funcionou — retorna true
-                if (respostaBD.rowCount != 0) {
-                    return true;
-                }
-            }
-
-            // Se o livro não existe, está inativo, ou o UPDATE não afetou nenhuma linha, retorna false
-            return false;
-
-        } catch (error) {
-            // Exibe o erro no console e retorna false em caso de exceção
-            console.log(`Erro na consulta: ${error}`);
+    try {
+        // ✅ Validação de entrada antes de qualquer operação
+        if (!Number.isInteger(livro.id_livro) || livro.id_livro <= 0) {
+            console.warn(`[Livro.atualizarLivro] ID inválido: ${livro.id_livro}`);
             return false;
         }
+
+        const livroConsulta: LivroDTO | null = await this.listarLivro(livro.id_livro);
+
+        // ✅ Separado em dois ifs — fica claro POR QUE retornou false
+        if (!livroConsulta) {
+            console.warn(`[Livro.atualizarLivro] Livro id=${livro.id_livro} não encontrado`);
+            return false;
+        }
+
+        if (!livroConsulta.status_livro) {
+            console.warn(`[Livro.atualizarLivro] Livro id=${livro.id_livro} está inativo`);
+            return false;
+        }
+
+        const query = `
+            UPDATE livro SET
+                titulo                  = $1,
+                autor                   = $2,
+                editora                 = $3,
+                ano_publicacao          = $4,
+                isbn                    = $5,
+                quant_total             = $6,
+                quant_disponivel        = $7,
+                valor_aquisicao         = $8,
+                status_livro_emprestado = $9
+            WHERE id_livro = $10
+            RETURNING id_livro
+        `;
+
+        const { rows } = await database.query(query, [
+            livro.getTitulo().trim().toUpperCase(),
+            livro.getAutor().trim().toUpperCase(),
+            livro.getEditora().trim().toUpperCase(),
+            livro.getAnoPublicacao(),                 // ✅ Ano é numérico — toUpperCase() removido
+            livro.getIsbn().trim().toUpperCase(),
+            livro.getQuantTotal(),
+            livro.getQuantDisponivel(),
+            livro.getValorAquisicao(),
+            livro.getStatusLivroEmprestado(),         // ✅ Boolean não precisa de toUpperCase()
+            livro.getIdLivro(),
+        ]);
+
+        // ✅ RETURNING confirma que o registro existe e foi atualizado
+        const atualizado = rows[0]?.id_livro != null;
+
+        if (!atualizado) {
+            console.error(`[Livro.atualizarLivro] UPDATE não afetou nenhuma linha para id=${livro.id_livro}`);
+        }
+
+        return atualizado;
+
+    } catch (error: unknown) {
+        console.error(`[Livro.atualizarLivro] Erro ao atualizar id=${livro.id_livro}:`, error);
+        return false;
     }
+}
 
 }
 
