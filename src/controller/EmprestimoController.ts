@@ -16,21 +16,24 @@ class EmprestimoController extends Emprestimo {
     */
     // Método estático e assíncrono que busca todos os empréstimos ativos e os retorna em JSON
     // "Promise<Response>" indica que este método sempre retorna uma resposta HTTP ao final
-    static async todos(req: Request, res: Response): Promise<Response> {
-        try {
-            // Chama o método do model para buscar todos os empréstimos ativos no banco
-            // O resultado já vem com os dados de aluno e livro embutidos (graças ao JOIN da query)
-            const listaDeEmprestimos = await Emprestimo.listarEmprestimos();
+    static async todos(req: Request, res: Response): Promise<void> {
+    try {
+        const listaDeEmprestimos = await Emprestimo.listarEmprestimos();
 
-            // Retorna a lista em formato JSON com status HTTP 200 (OK — requisição bem-sucedida)
-            return res.status(200).json(listaDeEmprestimos);
-        } catch (error) {
-            // Exibe os detalhes do erro no console do servidor para facilitar o debug
-            console.error('Erro ao listar empréstimos:', error);
-            // Retorna mensagem de erro com status HTTP 500 (Internal Server Error)
-            return res.status(500).json({ mensagem: 'Erro ao listar os empréstimos.' });
+        // ✅ Lista vazia é um resultado válido — retorna 200 com array vazio
+        //    (o model já retorna [] em vez de null após a refatoração)
+        if (listaDeEmprestimos.length === 0) {
+            res.status(200).json([]);
+            return;
         }
+
+        res.status(200).json(listaDeEmprestimos);
+
+    } catch (error: unknown) {
+        console.error("[EmprestimoController.todos] Erro ao listar empréstimos:", error);
+        res.status(500).json({ mensagem: "Erro interno ao listar os empréstimos." });
     }
+}
 
     /**
      * Retorna informações de um empréstimo
