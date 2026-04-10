@@ -175,3 +175,15 @@ VALUES
 (13, 17, '2024-09-11', '2024-09-25', 'Atrasado'),
 (15, 16, '2024-09-11', '2024-09-25', 'Em andamento'),
 (17, 14, '2024-09-11', '2024-09-25', 'Concluído');
+
+CREATE TABLE IF NOT EXISTS usuarios (
+    id_usuario SERIAL,
+    nome VARCHAR(100) NOT NULL,
+    email VARCHAR(150) NOT NULL,
+    senha VARCHAR(100) NOT NULL,
+    role VARCHAR(50) NOT NULL
+);
+
+insert into usuarios (nome, email, senha, role)
+values 
+('admin', 'admin@adigital.com.br', 'admin', 'admin');

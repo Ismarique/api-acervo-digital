@@ -1,7 +1,7 @@
 GET http://localhost:3333/api/alunos
 
 ###
-GET http://localhost:3333/api/alunos/3
+GET http://localhost:3333/api/alunos/10
 
 ###
 POST http://localhost:3333/api/alunos
