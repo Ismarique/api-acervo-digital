@@ -172,18 +172,7 @@ class Livro {
     try {
         const query = `
             SELECT
-                id_livro,
-                titulo,
-                autor,
-                editora,
-                ano_publicacao,
-                isbn,
-                quant_total,
-                quant_disponivel,
-                quant_aquisicao,
-                valor_aquisicao,
-                status_livro_emprestado,
-                status_livro
+              *
             FROM livro
             WHERE status_livro = TRUE
             ORDER BY titulo
