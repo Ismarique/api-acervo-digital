@@ -16,24 +16,21 @@ class EmprestimoController extends Emprestimo {
     */
     // Método estático e assíncrono que busca todos os empréstimos ativos e os retorna em JSON
     // "Promise<Response>" indica que este método sempre retorna uma resposta HTTP ao final
-    static async todos(req: Request, res: Response): Promise<void> {
-    try {
-        const listaDeEmprestimos = await Emprestimo.listarEmprestimos();
+    static async todos(req: Request, res: Response): Promise<Response> {
+        try {
+            // Chama o método do model para buscar todos os empréstimos ativos no banco
+            // O resultado já vem com os dados de aluno e livro embutidos (graças ao JOIN da query)
+            const listaDeEmprestimos = await Emprestimo.listarEmprestimos();
 
-        // ✅ Lista vazia é um resultado válido — retorna 200 com array vazio
-        //    (o model já retorna [] em vez de null após a refatoração)
-        if (listaDeEmprestimos.length === 0) {
-            res.status(200).json([]);
-            return;
+            // Retorna a lista em formato JSON com status HTTP 200 (OK — requisição bem-sucedida)
+            return res.status(200).json(listaDeEmprestimos);
+        } catch (error) {
+            // Exibe os detalhes do erro no console do servidor para facilitar o debug
+            console.error('Erro ao listar empréstimos:', error);
+            // Retorna mensagem de erro com status HTTP 500 (Internal Server Error)
+            return res.status(500).json({ mensagem: 'Erro ao listar os empréstimos.' });
         }
-
-        res.status(200).json(listaDeEmprestimos);
-
-    } catch (error: unknown) {
-        console.error("[EmprestimoController.todos] Erro ao listar empréstimos:", error);
-        res.status(500).json({ mensagem: "Erro interno ao listar os empréstimos." });
     }
-}
 
     /**
      * Retorna informações de um empréstimo
@@ -42,172 +39,106 @@ class EmprestimoController extends Emprestimo {
      * @returns Informações de empréstimo em formato JSON.
      */
     // Método que busca um único empréstimo com base no ID informado na URL (ex: GET /emprestimo/5)
-    static async emprestimo(req: Request, res: Response): Promise<void> {
-    try {
-        // ✅ Validação do parâmetro antes de qualquer operação
-        const idEmprestimo = parseInt(req.params.id as string);
+    static async emprestimo(req: Request, res: Response) {
+        try {
+            // Lê o parâmetro "id" da URL, converte de string para número inteiro e já tipifica como number
+            // O "as string" garante ao TypeScript que o valor existe e é uma string antes do parseInt
+            const idEmprestimo: number = parseInt(req.params.id as string);
 
-        if (isNaN(idEmprestimo) || idEmprestimo <= 0) {
-            res.status(400).json({ mensagem: "ID inválido." });
-            return;
+            // Chama o método do model passando o ID para buscar o empréstimo específico no banco
+            const emprestimo = await Emprestimo.listarEmprestimo(idEmprestimo);
+            // Retorna o objeto do empréstimo em JSON com status HTTP 200 (OK)
+            res.status(200).json(emprestimo);
+        } catch (error) {
+            // Exibe o erro no console do servidor
+            console.log(`Erro ao acessar método herdado: ${error}`);
+            // Retorna mensagem de erro com status HTTP 500
+            // ⚠️ Observação: o comentário diz "status code 400" mas o código usa 500 — são códigos diferentes
+            res.status(500).json("Erro ao recuperar as informações do aluno.");
         }
-
-        const emprestimo = await Emprestimo.listarEmprestimo(idEmprestimo);
-
-        // ✅ Distingue "não encontrado" (404) de "erro interno" (500)
-        if (!emprestimo) {
-            res.status(404).json({ mensagem: "Empréstimo não encontrado." });
-            return;
-        }
-
-        res.status(200).json(emprestimo);
-
-    } catch (error: unknown) {
-        console.error(`[EmprestimoController.emprestimo] Erro ao buscar id=${req.params.id}:`, error);
-        res.status(500).json({ mensagem: "Erro interno ao recuperar as informações do empréstimo." });
     }
-}
 
     /**
      * Cadastra um novo empréstimo.
      * Recebe os dados do empréstimo a partir da requisição e passa para o serviço.
      */
     // Método que recebe os dados do front-end e cria um novo empréstimo no banco de dados
-    static async cadastrar(req: Request, res: Response): Promise<void> {
-    try {
-        const dadosRecebidos: EmprestimoDTO = req.body;
+    static async cadastrar(req: Request, res: Response): Promise<Response> {
+        try {
+            // Lê o corpo da requisição HTTP e tipifica como EmprestimoDTO
+            // O front-end envia os dados do novo empréstimo no corpo da requisição em formato JSON
+            const dadosRecebidos: EmprestimoDTO = req.body;
 
-        // ✅ Validação dos campos obrigatórios antes de criar o objeto ou bater no banco
-        if (!dadosRecebidos.aluno?.id_aluno) {
-            res.status(400).json({ mensagem: "ID do aluno é obrigatório." });
-            return;
+            // Cria um novo objeto Emprestimo com os dados recebidos do front-end
+            const emprestimo = new Emprestimo(
+                dadosRecebidos.aluno.id_aluno,    // ID do aluno — vem do objeto aninhado "aluno" do DTO
+                dadosRecebidos.livro.id_livro,    // ID do livro — vem do objeto aninhado "livro" do DTO
+                new Date(dadosRecebidos.data_emprestimo), // Converte a data recebida (string) para objeto Date
+                dadosRecebidos.status_emprestimo ?? "", // Se não informado, usa string vazia como padrão
+                // Se data_devolucao foi informada, converte para Date; senão passa undefined
+                // Quando undefined, o construtor de Emprestimo calcula automaticamente (data_emprestimo + 7 dias)
+                dadosRecebidos.data_devolucao ? new Date(dadosRecebidos.data_devolucao) : undefined
+            );
+
+            // Chama o método do model para persistir o novo empréstimo no banco de dados
+            const result = await Emprestimo.cadastrarEmprestimo(emprestimo);
+
+            // Verifica o retorno do model: true = cadastro bem-sucedido, false = falha
+            if (result) {
+                // Retorna mensagem de sucesso com status HTTP 201 (Created — recurso criado com sucesso)
+                return res.status(201).json({ mensagem: 'Empréstimo cadastrado com sucesso.' });
+            } else {
+                // Retorna mensagem de erro com status HTTP 500 se o banco não conseguiu salvar
+                return res.status(500).json({ mensagem: 'Não foi possível cadastrar o livro no banco de dados.' });
+            }
+        } catch (error) {
+            // Exibe o erro no console e retorna status HTTP 500 em caso de exceção inesperada
+            console.error('Erro ao cadastrar empréstimo:', error);
+            return res.status(500).json({ mensagem: 'Erro ao cadastrar o empréstimo.' });
         }
-
-        if (!dadosRecebidos.livro?.id_livro) {
-            res.status(400).json({ mensagem: "ID do livro é obrigatório." });
-            return;
-        }
-
-        if (!dadosRecebidos.data_emprestimo) {
-            res.status(400).json({ mensagem: "Data de empréstimo é obrigatória." });
-            return;
-        }
-
-        // ✅ Validação da data — string inválida como "abc" geraria um Date inválido silenciosamente
-        const dataEmprestimo = new Date(dadosRecebidos.data_emprestimo);
-        if (isNaN(dataEmprestimo.getTime())) {
-            res.status(400).json({ mensagem: "Data de empréstimo inválida." });
-            return;
-        }
-
-        // ✅ Validação da data de devolução se informada
-        const dataDevolucao = dadosRecebidos.data_devolucao
-            ? new Date(dadosRecebidos.data_devolucao)
-            : undefined;
-
-        if (dataDevolucao && isNaN(dataDevolucao.getTime())) {
-            res.status(400).json({ mensagem: "Data de devolução inválida." });
-            return;
-        }
-
-        // ✅ "" removido — status vazio não tem significado semântico
-        const emprestimo = new Emprestimo(
-            dadosRecebidos.aluno.id_aluno,
-            dadosRecebidos.livro.id_livro,
-            dataEmprestimo,
-            dadosRecebidos.status_emprestimo,
-            dataDevolucao
-        );
-
-        const result = await Emprestimo.cadastrarEmprestimo(emprestimo);
-
-        if (result) {
-            res.status(201).json({ mensagem: "Empréstimo cadastrado com sucesso." });
-        } else {
-            // ✅ 400 — pode ser duplicata ou constraint; não é falha do servidor
-            res.status(400).json({ mensagem: "Não foi possível cadastrar o empréstimo. Verifique se os dados já existem." });
-        }
-
-    } catch (error: unknown) {
-        console.error("[EmprestimoController.cadastrar] Erro inesperado:", error);
-        res.status(500).json({ mensagem: "Erro interno ao cadastrar o empréstimo." });
     }
-}
 
     /**
      * Atualiza um empréstimo existente.
      * Recebe os dados do empréstimo a partir da requisição e passa para o serviço.
      */
     // Método que recebe os novos dados do front-end e atualiza o empréstimo no banco
-    static async atualizar(req: Request, res: Response): Promise<void> {
-    try {
-        // ✅ Validação do ID da URL antes de qualquer operação
-        const idEmprestimo = parseInt(req.params.id as string);
+    static async atualizar(req: Request, res: Response): Promise<Response> {
+        try {
+            // Lê o corpo da requisição e tipifica como EmprestimoDTO
+            const dadosRecebidos: EmprestimoDTO = req.body;
+            // Lê o parâmetro "id" da URL e converte para número inteiro
+            // Exemplo de URL: PUT /emprestimo/4  →  idEmprestimo = 4
+            const idEmprestimo = parseInt(req.params.id as string);
 
-        if (isNaN(idEmprestimo) || idEmprestimo <= 0) {
-            res.status(400).json({ mensagem: "ID inválido." });
-            return;
+            // Chama o método do model passando cada campo individualmente como parâmetro
+            // Diferente do cadastrar, o atualizarEmprestimo recebe os dados separados (não um objeto Emprestimo)
+            const result = await Emprestimo.atualizarEmprestimo(
+                idEmprestimo,                              // ID do empréstimo a ser atualizado (usado no WHERE da query)
+                dadosRecebidos.aluno.id_aluno,             // Novo ID do aluno
+                dadosRecebidos.livro.id_livro,             // Novo ID do livro
+                new Date(dadosRecebidos.data_emprestimo),  // Nova data de empréstimo convertida para Date
+                // Se data_devolucao foi informada, converte para Date; senão usa a data atual como fallback
+                // ⚠️ Diferença do cadastrar: aqui usa new Date() (data atual) ao invés de undefined
+                dadosRecebidos.data_devolucao ? new Date(dadosRecebidos.data_devolucao) : new Date(),
+                dadosRecebidos.status_emprestimo ?? ""     // Novo status — usa string vazia se não informado
+            );
+
+            // Verifica o retorno do model: true = atualização bem-sucedida, false = falha
+            if (result) {
+                // Retorna mensagem de sucesso com status HTTP 200 (OK)
+                return res.status(200).json({ mensagem: 'Empréstimo atualizado com sucesso.' });
+            } else {
+                // Retorna mensagem de erro com status HTTP 500
+                // ⚠️ Observação: a mensagem diz "cadastrar o livro" mas deveria dizer "atualizar o empréstimo"
+                return res.status(500).json({ mensagem: 'Não foi possível cadastrar o livro no banco de dados.' });
+            }
+        } catch (error) {
+            // Exibe o erro no console e retorna status HTTP 500 em caso de exceção
+            console.error('Erro ao atualizar empréstimo:', error);
+            return res.status(500).json({ mensagem: 'Erro ao atualizar o empréstimo.' });
         }
-
-        const dadosRecebidos: EmprestimoDTO = req.body;
-
-        // ✅ Validação dos campos obrigatórios
-        if (!dadosRecebidos.aluno?.id_aluno) {
-            res.status(400).json({ mensagem: "ID do aluno é obrigatório." });
-            return;
-        }
-
-        if (!dadosRecebidos.livro?.id_livro) {
-            res.status(400).json({ mensagem: "ID do livro é obrigatório." });
-            return;
-        }
-
-        if (!dadosRecebidos.data_emprestimo) {
-            res.status(400).json({ mensagem: "Data de empréstimo é obrigatória." });
-            return;
-        }
-
-        // ✅ Validação da data — string inválida gera Invalid Date silenciosamente
-        const dataEmprestimo = new Date(dadosRecebidos.data_emprestimo);
-        if (isNaN(dataEmprestimo.getTime())) {
-            res.status(400).json({ mensagem: "Data de empréstimo inválida." });
-            return;
-        }
-
-        // ✅ new Date() como fallback removido — data atual como devolução não tem sentido semântico
-        //    Se não informada, passa null e deixa o model/banco decidir
-        const dataDevolucao = dadosRecebidos.data_devolucao
-            ? new Date(dadosRecebidos.data_devolucao)
-            : null;
-
-        if (dataDevolucao && isNaN(dataDevolucao.getTime())) {
-            res.status(400).json({ mensagem: "Data de devolução inválida." });
-            return;
-        }
-
-        // ✅ status_emprestimo ?? "" → ?? null — string vazia não tem significado semântico
-        const result = await Emprestimo.atualizarEmprestimo(
-            idEmprestimo,
-            dadosRecebidos.aluno.id_aluno,
-            dadosRecebidos.livro.id_livro,
-            dataEmprestimo,
-            dataDevolucao ?? new Date(),
-            dadosRecebidos.status_emprestimo ?? ""
-        );
-
-        if (result) {
-            res.status(200).json({ mensagem: "Empréstimo atualizado com sucesso." });
-        } else {
-            // ✅ 404 — empréstimo não encontrado ou inativo; não é falha do servidor
-            // ✅ Mensagem corrigida — dizia "cadastrar o livro"
-            res.status(404).json({ mensagem: "Empréstimo não encontrado ou inativo." });
-        }
-
-    } catch (error: unknown) {
-        console.error("[EmprestimoController.atualizar] Erro ao atualizar empréstimo:", error);
-        res.status(500).json({ mensagem: "Erro interno ao atualizar o empréstimo." });
     }
-}
 
     /**
     * Método para remover um empréstimo do banco de dados

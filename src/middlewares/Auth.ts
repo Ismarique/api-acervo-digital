@@ -4,7 +4,7 @@ import { type Request, type Response, type NextFunction } from 'express';
 import { DatabaseModel } from '../model/DatabaseModel.js';
 
 // palavra secreta
-const SECRET = 'bananinha';
+const SECRET = 'AcervoDigital@2026';
 // pool de conexão ao banco de dados
 const database = new DatabaseModel().pool;
 
@@ -33,7 +33,7 @@ export class Auth {
      */
     static async validacaoUsuario(req: Request, res: Response): Promise<any> {
         // recupera informações do corpo da requisição
-        const { email: email, senha } = req.body;
+        const { email, senha } = req.body;
 
         // query para validar email e senha informados pelo cliente
         const querySelectUser = `SELECT id_usuario, nome, email, senha, role FROM usuarios WHERE email=$1 AND senha=$2;`;

@@ -126,67 +126,79 @@ class Emprestimo {
     * @returns Lista com todos os Emprestimos cadastrados no banco de dados
     */
     // Método assíncrono que busca todos os empréstimos ativos e retorna uma lista de EmprestimoDTO ou null
-    static async listarEmprestimos(): Promise<EmprestimoDTO[]> {
-    try {
-        const query = `
-            SELECT
-                e.id_emprestimo,
-                e.data_emprestimo,
-                e.data_devolucao,
-                e.status_emprestimo,
-                e.status_emprestimo_registro,
-                a.id_aluno,
-                a.ra,
-                a.nome,
-                a.sobrenome,
-                a.celular,
-                a.email,
-                l.id_livro,
-                l.titulo,
-                l.autor,
-                l.editora,
-                l.isbn
-            FROM emprestimo e
-            JOIN aluno  a ON e.id_aluno = a.id_aluno
-            JOIN livro  l ON e.id_livro = l.id_livro
-            WHERE e.status_emprestimo_registro = TRUE
-            ORDER BY e.data_emprestimo DESC
-        `;
+    static async listarEmprestimos(): Promise<Array<EmprestimoDTO> | null> {
+        // Cria uma lista vazia que vai receber os empréstimos encontrados no banco
+        let listaDeEmprestimos: Array<EmprestimoDTO> = [];
 
-        const { rows } = await database.query(query);
+        try {
+            // Query SQL com JOIN: une três tabelas (Emprestimo, Aluno e Livro) em uma única consulta
+            // Isso evita múltiplas consultas ao banco — traz os dados de aluno e livro juntos com o empréstimo
+            // JOIN Aluno ON e.id_aluno = a.id_aluno: conecta o empréstimo ao seu respectivo aluno
+            // JOIN Livro ON e.id_livro = l.id_livro: conecta o empréstimo ao seu respectivo livro
+            // WHERE status_emprestimo_registro = TRUE: traz apenas registros ativos (não removidos)
+            const querySelectEmprestimo = `
+                SELECT e.id_emprestimo, e.id_aluno, e.id_livro,
+                       e.data_emprestimo, e.data_devolucao, e.status_emprestimo, e.status_emprestimo_registro,
+                       a.ra, a.nome, a.sobrenome, a.celular, a.email,
+                       l.titulo, l.autor, l.editora, l.isbn
+                FROM Emprestimo e
+                JOIN Aluno a ON e.id_aluno = a.id_aluno
+                JOIN Livro l ON e.id_livro = l.id_livro
+                WHERE e.status_emprestimo_registro = TRUE;
+            `;
 
-        // ✅ Retorna [] em vez de null — mais seguro para quem consome
-        if (rows.length === 0) return [];
+            // Executa a query no banco de dados e aguarda o resultado
+            const respostaBD = await database.query(querySelectEmprestimo);
 
-        // ✅ map() em vez de forEach + push
-        return rows.map((linha: Record<string, unknown>): EmprestimoDTO => ({
-            id_emprestimo:              linha.id_emprestimo              as number,
-            data_emprestimo:            linha.data_emprestimo            as Date,
-            data_devolucao:             linha.data_devolucao             as Date,
-            status_emprestimo:          linha.status_emprestimo          as string,
-            status_emprestimo_registro: linha.status_emprestimo_registro as boolean,
-            aluno: {
-                id_aluno:  linha.id_aluno  as number,
-                ra:        linha.ra        as string,
-                nome:      linha.nome      as string,
-                sobrenome: linha.sobrenome as string,
-                celular:   linha.celular   as string,
-                email:     linha.email     as string,
-            },
-            livro: {
-                id_livro: linha.id_livro as number,
-                titulo:   linha.titulo   as string,
-                autor:    linha.autor    as string,
-                editora:  linha.editora  as string,
-                isbn:     linha.isbn     as string,
-            },
-        }));
+            // Se o banco não retornou nenhuma linha, não há empréstimos — retorna null
+            if (respostaBD.rows.length === 0) {
+                return null;
+            }
 
-    } catch (error: unknown) {
-        console.error("[Emprestimo.listarEmprestimos] Erro ao consultar o banco:", error);
-        return [];
+            // Percorre cada linha retornada pelo banco de dados
+            // "linha" é o apelido dado a cada registro individual retornado
+            respostaBD.rows.forEach((linha: any) => {
+                // Monta o objeto EmprestimoDTO com os dados da linha atual
+                // Repare que o EmprestimoDTO tem objetos aninhados: "aluno" e "livro" dentro do empréstimo
+                const emprestimoDTO: EmprestimoDTO = {
+                    id_emprestimo: linha.id_emprestimo,                       // ID do empréstimo
+                    data_emprestimo: linha.data_emprestimo,                   // Data do empréstimo
+                    data_devolucao: linha.data_devolucao,                     // Data de devolução
+                    status_emprestimo: linha.status_emprestimo,               // Status do empréstimo
+                    status_emprestimo_registro: linha.status_emprestimo_registro, // Status do registro
+                    // Objeto aninhado com os dados do aluno relacionado ao empréstimo
+                    aluno: {
+                        id_aluno: linha.id_aluno,       // ID do aluno
+                        ra: linha.ra,                   // Registro Acadêmico
+                        nome: linha.nome,               // Nome do aluno
+                        sobrenome: linha.sobrenome,     // Sobrenome do aluno
+                        celular: linha.celular,         // Celular do aluno
+                        email: linha.email              // E-mail do aluno
+                    },
+                    // Objeto aninhado com os dados do livro relacionado ao empréstimo
+                    livro: {
+                        id_livro: linha.id_livro,  // ID do livro
+                        titulo: linha.titulo,      // Título do livro
+                        autor: linha.autor,        // Autor do livro
+                        editora: linha.editora,    // Editora do livro
+                        isbn: linha.isbn           // ISBN do livro
+                    }
+                };
+
+                // Adiciona o objeto EmprestimoDTO montado à lista de empréstimos
+                listaDeEmprestimos.push(emprestimoDTO);
+            });
+
+            // Retorna a lista completa de empréstimos encontrados
+            return listaDeEmprestimos;
+
+        } catch (error) {
+            // Se ocorrer qualquer erro durante a consulta, exibe no console para facilitar o debug
+            console.log(`Erro ao acessar o modelo: ${error}`);
+            // Retorna null para indicar que houve falha
+            return null;
+        }
     }
-}
 
     /**
      * Retorna as informações de um empréstimo informado pelo ID
@@ -195,176 +207,136 @@ class Emprestimo {
      * @returns Objeto com informações do empréstimo
      */
     // Recebe o ID do empréstimo e retorna um único EmprestimoDTO ou null
-static async listarEmprestimo(id_emprestimo: number): Promise<EmprestimoDTO | null> {
-    try {
-        // ✅ Validação de entrada antes de bater no banco
-        if (!Number.isInteger(id_emprestimo) || id_emprestimo <= 0) {
-            console.warn(`[Emprestimo.listarEmprestimo] ID inválido: ${id_emprestimo}`);
+    static async listarEmprestimo(id_emprestimo: number): Promise<EmprestimoDTO | null> {
+        try {
+            // Query SQL com JOIN igual ao listarEmprestimos, mas filtrando por um ID específico
+            // O "$1" é o placeholder que será substituído pelo valor de id_emprestimo (proteção contra SQL Injection)
+            const querySelectEmprestimo = `SELECT e.id_emprestimo, e.id_aluno, e.id_livro,
+                       e.data_emprestimo, e.data_devolucao, e.status_emprestimo, e.status_emprestimo_registro,
+                       a.ra, a.nome, a.sobrenome, a.celular, a.email,
+                       l.titulo, l.autor, l.editora, l.isbn
+                FROM Emprestimo e
+                JOIN Aluno a ON e.id_aluno = a.id_aluno
+                JOIN Livro l ON e.id_livro = l.id_livro
+                WHERE e.id_emprestimo = $1;`;
+
+            // Executa a query passando o id_emprestimo como parâmetro (substitui o $1)
+            const respostaBD = await database.query(querySelectEmprestimo, [id_emprestimo]);
+
+            // Monta o objeto EmprestimoDTO com os dados da primeira (e única) linha retornada
+            // rows[0] acessa a primeira linha do resultado
+            const emprestimoDTO: EmprestimoDTO = {
+                id_emprestimo: respostaBD.rows[0].id_emprestimo,
+                data_emprestimo: respostaBD.rows[0].data_emprestimo,
+                data_devolucao: respostaBD.rows[0].data_devolucao,
+                status_emprestimo: respostaBD.rows[0].status_emprestimo,
+                status_emprestimo_registro: respostaBD.rows[0].status_emprestimo_registro,
+                // Objeto aninhado com dados do aluno
+                aluno: {
+                    id_aluno: respostaBD.rows[0].id_aluno,
+                    ra: respostaBD.rows[0].ra,
+                    nome: respostaBD.rows[0].nome,
+                    sobrenome: respostaBD.rows[0].sobrenome,
+                    celular: respostaBD.rows[0].celular,
+                    email: respostaBD.rows[0].email
+                },
+                // Objeto aninhado com dados do livro
+                livro: {
+                    id_livro: respostaBD.rows[0].id_livro,
+                    titulo: respostaBD.rows[0].titulo,
+                    autor: respostaBD.rows[0].autor,
+                    editora: respostaBD.rows[0].editora,
+                    isbn: respostaBD.rows[0].isbn
+                }
+            };
+
+            // Retorna o objeto empréstimo montado com os dados do banco
+            return emprestimoDTO;
+        } catch (error) {
+            // Exibe o erro no console e retorna null em caso de falha
+            console.error(`Erro ao realizar consulta: ${error}`);
             return null;
         }
-
-        const query = `
-            SELECT
-                e.id_emprestimo,
-                e.data_emprestimo,
-                e.data_devolucao,
-                e.status_emprestimo,
-                e.status_emprestimo_registro,
-                a.id_aluno,
-                a.ra,
-                a.nome,
-                a.sobrenome,
-                a.celular,
-                a.email,
-                l.id_livro,
-                l.titulo,
-                l.autor,
-                l.editora,
-                l.isbn
-            FROM emprestimo e
-            JOIN aluno a ON e.id_aluno = a.id_aluno
-            JOIN livro l ON e.id_livro = l.id_livro
-            WHERE e.id_emprestimo = $1
-        `;
-
-        const { rows } = await database.query(query, [id_emprestimo]);
-
-        // ✅ Checagem explícita antes de acessar rows[0]
-        //    Sem isso, rows[0].campo lança TypeError se o empréstimo não existir
-        if (rows.length === 0) return null;
-
-        const linha = rows[0];
-
-        // ✅ Desestrutura rows[0] em uma variável — elimina a repetição de rows[0]. em cada campo
-        return {
-            id_emprestimo:              linha.id_emprestimo              as number,
-            data_emprestimo:            linha.data_emprestimo            as Date,
-            data_devolucao:             linha.data_devolucao             as Date,
-            status_emprestimo:          linha.status_emprestimo          as string,
-            status_emprestimo_registro: linha.status_emprestimo_registro as boolean,
-            aluno: {
-                id_aluno:  linha.id_aluno  as number,
-                ra:        linha.ra        as string,
-                nome:      linha.nome      as string,
-                sobrenome: linha.sobrenome as string,
-                celular:   linha.celular   as string,
-                email:     linha.email     as string,
-            },
-            livro: {
-                id_livro: linha.id_livro as number,
-                titulo:   linha.titulo   as string,
-                autor:    linha.autor    as string,
-                editora:  linha.editora  as string,
-                isbn:     linha.isbn     as string,
-            },
-        };
-
-    } catch (error: unknown) {
-        console.error(`[Emprestimo.listarEmprestimo] Erro ao consultar id=${id_emprestimo}:`, error);
-        return null;
     }
-}
 
     /**
      * Cadastra um novo empréstimo no banco de dados
      */
     // Recebe um objeto Emprestimo completo e tenta inseri-lo no banco
     static async cadastrarEmprestimo(emprestimo: Emprestimo): Promise<boolean> {
-    try {
-        const query = `
-            INSERT INTO emprestimo (id_aluno, id_livro, data_emprestimo, data_devolucao, status_emprestimo)
-            VALUES ($1, $2, $3, $4, $5)
-            RETURNING id_emprestimo
-        `;
+        try {
+            // Query SQL de inserção — os "$1" a "$5" serão substituídos pelos valores reais
+            // "RETURNING id_emprestimo" faz o banco retornar o ID gerado automaticamente após o INSERT
+            const queryInsertEmprestimo = `
+                INSERT INTO Emprestimo (id_aluno, id_livro, data_emprestimo, data_devolucao, status_emprestimo)
+                VALUES ($1, $2, $3, $4, $5) RETURNING id_emprestimo;
+            `;
 
-        const { rows, rowCount } = await database.query(query, [
-            emprestimo.id_aluno,
-            emprestimo.id_livro,
-            emprestimo.data_emprestimo,
-            emprestimo.data_devolucao,
-            emprestimo.status_emprestimo,
-        ]);
+            // Organiza os valores do objeto emprestimo em um array, na mesma ordem dos placeholders ($1, $2...)
+            // Repare que aqui os atributos privados são acessados diretamente (sem getter) — isso funciona dentro da própria classe
+            const valores = [emprestimo.id_aluno, emprestimo.id_livro, emprestimo.data_emprestimo, emprestimo.data_devolucao, emprestimo.status_emprestimo];
+            // Executa a query passando o array de valores e armazena o resultado
+            const resultado = await database.query(queryInsertEmprestimo, valores);
 
-        // ✅ Usa rows[0] para confirmar o ID retornado — mais confiável que rowCount sozinho
-        const cadastrado = rows[0]?.id_emprestimo != null;
+            // Se rowCount for diferente de 0, pelo menos uma linha foi inserida — o cadastro foi bem-sucedido
+            if (resultado.rowCount != 0) {
+                // Exibe no console o ID do empréstimo recém-criado
+                console.log(`Empréstimo cadastrado com sucesso! ID: ${resultado.rows[0].id_emprestimo}`);
+                // Retorna true para indicar sucesso
+                return true;
+            }
 
-        if (!cadastrado) {
-            console.error("[Emprestimo.cadastrarEmprestimo] INSERT não retornou ID — verifique constraints do banco");
+            // Se nenhuma linha foi afetada, o cadastro não funcionou — retorna false
+            return false;
+
+        } catch (error) {
+            // Exibe o erro no console e retorna false em caso de exceção
+            console.error(`Erro ao cadastrar empréstimo: ${error}`);
+            return false;
         }
-
-        return cadastrado;
-
-    } catch (error: unknown) {
-        // ✅ Trata duplicata separadamente — ex: mesmo aluno com mesmo livro no mesmo período
-        if (
-            typeof error === "object" &&
-            error !== null &&
-            "code" in error &&
-            (error as { code: string }).code === "23505"
-        ) {
-            console.warn("[Emprestimo.cadastrarEmprestimo] Empréstimo duplicado:", error);
-        } else {
-            console.error("[Emprestimo.cadastrarEmprestimo] Erro inesperado ao cadastrar:", error);
-        }
-
-        return false;
     }
-}
 
     /**
      * Atualiza os dados de um empréstimo existente no banco de dados
      */
     // Diferente dos outros métodos, este recebe os dados separados como parâmetros individuais (não um objeto Emprestimo)
-   static async atualizarEmprestimo(
-    id_emprestimo:    number,
-    id_aluno:         number,
-    id_livro:         number,
-    data_emprestimo:  Date,
-    data_devolucao:   Date,
-    status_emprestimo: string
-): Promise<boolean> {
-    try {
-        // ✅ Validação de entrada antes de bater no banco
-        if (!Number.isInteger(id_emprestimo) || id_emprestimo <= 0) {
-            console.warn(`[Emprestimo.atualizarEmprestimo] ID inválido: ${id_emprestimo}`);
+    static async atualizarEmprestimo(
+        id_emprestimo: number,    // ID do empréstimo a ser atualizado
+        id_aluno: number,         // Novo ID do aluno
+        id_livro: number,         // Novo ID do livro
+        data_emprestimo: Date,    // Nova data de empréstimo
+        data_devolucao: Date,     // Nova data de devolução
+        status_emprestimo: string // Novo status do empréstimo
+    ): Promise<boolean> {
+        try {
+            // Query SQL de atualização — o WHERE garante que apenas o empréstimo com o ID correto seja alterado
+            // "RETURNING id_emprestimo" retorna o ID do registro atualizado, confirmando que ele existe
+            const queryUpdateEmprestimo = `UPDATE Emprestimo
+            SET id_aluno = $1, id_livro = $2, data_emprestimo = $3, data_devolucao = $4, status_emprestimo = $5
+            WHERE id_emprestimo = $6
+            RETURNING id_emprestimo;`;
+
+            // Organiza os valores em um array na mesma ordem dos placeholders da query
+            // Repare que id_emprestimo vai por último ($6) pois é usado no WHERE, não no SET
+            const valores = [id_aluno, id_livro, data_emprestimo, data_devolucao, status_emprestimo, id_emprestimo];
+            // Executa a query de atualização e armazena o resultado
+            const resultado = await database.query(queryUpdateEmprestimo, valores);
+
+            // Se rowCount for 0, nenhuma linha foi alterada — significa que o ID não existe no banco
+            if (resultado.rowCount === 0) {
+                // Lança um erro manualmente para ser capturado pelo bloco catch abaixo
+                throw new Error('Empréstimo não encontrado.');
+            }
+
+            // Se chegou até aqui, a atualização foi bem-sucedida — retorna true
+            return true;
+
+        } catch (error) {
+            // Captura tanto erros do banco quanto o erro lançado manualmente acima
+            console.error(`Erro ao atualizar empréstimo: ${error}`);
             return false;
         }
-
-        const query = `
-            UPDATE emprestimo SET
-                id_aluno          = $1,
-                id_livro          = $2,
-                data_emprestimo   = $3,
-                data_devolucao    = $4,
-                status_emprestimo = $5
-            WHERE id_emprestimo = $6
-            RETURNING id_emprestimo
-        `;
-
-        const { rows } = await database.query(query, [
-            id_aluno,
-            id_livro,
-            data_emprestimo,
-            data_devolucao,
-            status_emprestimo,
-            id_emprestimo,
-        ]);
-
-        // ✅ RETURNING é mais confiável que rowCount para confirmar que o registro existe
-        //    Se rows[0] veio vazio, o ID simplesmente não existe no banco
-        const atualizado = rows[0]?.id_emprestimo != null;
-
-        if (!atualizado) {
-            console.warn(`[Emprestimo.atualizarEmprestimo] Empréstimo id=${id_emprestimo} não encontrado`);
-        }
-
-        return atualizado;
-
-    } catch (error: unknown) {
-        console.error(`[Emprestimo.atualizarEmprestimo] Erro ao atualizar id=${id_emprestimo}:`, error);
-        return false;
     }
-}
 
     /**
      * Remove um empréstimo ativo do banco de dados
